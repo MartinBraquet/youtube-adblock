@@ -74,7 +74,7 @@ Description of each parameter:
 * _Hide Ad_: whether to hide the ad by replacing it with a black screen while it is playing. Also hides the product stickers drawn over Shorts.
 * _Jump to End After 2s_: whether to jump to the end* of the ad after 2 seconds.
 * _If Skip Available_: action to perform when the "Skip Ad" button gets available. Options:
-  * _Click Button_: click the button, the natural option.
+  * _Click Button_: click the button, the natural option. YouTube ignores this click on most machines: when the ad is still there one second later, the add-on jumps to the end* of the ad instead.
   * _Jump to End_: Jump to the end* of the ad.
   * _Do Nothing_: Do nothing.
 
@@ -93,7 +93,7 @@ If YouTube detected that you used an adblock, you can do the following:
 * Adjust the configurations defined above:
   * Reduce the playback rate (e.g., 4),
   * Turn OFF _Mute Ad_, _Hide Ad_ and _Boost After 2s_,
-  * Set _If Skip Available_ to _Click Button_ or _Do Nothing_.
+  * Set _If Skip Available_ to _Do Nothing_ (_Click Button_ also jumps to the end of the ad when its click is ignored).
 * Reload the page.
 * If none of the above worked, write a feedback (see instructions at the end of this document).
 
@@ -165,7 +165,8 @@ npm run live-check -- https://www.youtube.com/watch?v=qj-Mlygkheg
 ```
 
 Ads are not served on every page load, so `RELOADS=5` reloads each page a few times; `MOBILE=1` tests the mobile
-site (m.youtube.com), `EXT=0` runs without the add-on, `HEADLESS=0` shows the browser.
+site (m.youtube.com), `EXT=0` runs without the add-on, `HEADLESS=0` shows the browser,
+`OPTIONS='{"skipBehavior": 1}'` runs the add-on with other options than the defaults.
 
 ### Build
 

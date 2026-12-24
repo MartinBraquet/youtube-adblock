@@ -10,7 +10,7 @@ function player({ad = false, skipButton = null, progressBar = null, playing = tr
         </div>
         <div class="video-ads ytp-ad-module">
             ${progressBar !== null ? `<div class="ytp-ad-persistent-progress-bar-container" style="display: ${progressBar}"></div>` : ''}
-            ${skipButton ? `<div class="ytp-ad-skip-button-slot"><button class="${skipButton}" style="display: ${skipButton.display || ''}">Skip</button></div>` : ''}
+            ${skipButton ? `<div class="ytp-ad-skip-button-slot"><button class="${skipButton}">Skip</button></div>` : ''}
             ${extra}
         </div>
     </div>`;
@@ -166,10 +166,123 @@ describe('skip button', function () {
         expect(v.currentTime).toBe(1);
     });
 
+    it('waits for a button that is still at display: none (www.youtube.com)', async function () {
+        const window = loadAddon({html: player({ad: true, skipButton: 'ytp-skip-ad-button'})});
+        const v = video(window);
+        v.duration = 15;
+        const button = window.document.querySelector('.ytp-skip-ad-button');
+        button.style.display = 'none';
+        await tick(window, 3);
+        expect(v.currentTime).toBe(1);
+        button.style.display = '';
+        await tick(window);
+        expect(v.currentTime).toBe(15);
+    });
+
     it('hides the end-of-ad action slot while hiding ads', async function () {
         const window = loadAddon({html: player({ad: true, extra: '<div class="ytp-ad-action-interstitial-slot">Download</div>'})});
         await tick(window);
         expect(window.document.querySelector('.ytp-ad-action-interstitial-slot').hidden).toBe(true);
+    });
+});
+
+describe('skip button on music.youtube.com', function () {
+    // Markup seen in scripts/live_check.py runs: the button is there from the start of the ad, with no style of
+    // its own; the slot around it goes from `display: none` to `display: block` once the ad can be skipped.
+    const musicSkip = `
+    <div class="ytp-ad-player-overlay-skip-or-preview">
+        <div class="ytp-ad-skip-ad-slot">
+            <div class="ytp-ad-preview-slot">You can skip to video in 5</div>
+            <div class="ytp-ad-skip-button-slot" style="display: none;">
+                <span class="ytp-ad-skip-button-container ytp-ad-skip-button-container-detached">
+                    <button class="ytp-ad-skip-button-modern ytp-button ytp-ad-skip-button-icon-delhi">Skip</button>
+                </span>
+            </div>
+        </div>
+    </div>`;
+    const url = 'https://music.youtube.com/watch?v=abc';
+
+    function load(storage) {
+        const window = loadAddon({html: player({ad: true, extra: musicSkip}), url, storage});
+        const v = video(window);
+        v.duration = 30;
+        const clicks = [];
+        window.document.querySelector('.ytp-ad-skip-button-modern').addEventListener('click', () => clicks.push(v.currentTime));
+        return {window, v, clicks, slot: window.document.querySelector('.ytp-ad-skip-button-slot')};
+    }
+
+    it('clicks the button only once its slot is shown', async function () {
+        const {window, v, clicks, slot} = load({skipBehavior: 1, adPlaybackRate: 1, muteWanted: false, hideWanted: false});
+        await tick(window, 5);
+        expect(clicks).toEqual([]);
+        v.currentTime = 5;
+        slot.style.display = 'block';
+        await tick(window, 3);
+        expect(clicks).toEqual([5]);
+        expect(v.currentTime).toBe(5);
+    });
+
+    it('jumps to the end of the ad when the click did not end it (issue #2)', async function () {
+        const {window, v, clicks, slot} = load({skipBehavior: 1, adPlaybackRate: 1, muteWanted: false, hideWanted: false});
+        slot.style.display = 'block';
+        await tick(window, 2);
+        window.clock += 600;
+        await tick(window);
+        expect(v.currentTime).toBe(1);  // the click gets a second to work
+        window.clock += 600;
+        await tick(window, 3);
+        expect(v.currentTime).toBe(30);
+        expect(clicks.length).toBe(1);
+        // Once: an ad that survives the jump too is left alone
+        v.currentTime = 2;
+        window.clock += 5000;
+        await tick(window, 3);
+        expect(v.currentTime).toBe(2);
+    });
+
+    it('does not jump when the click ended the ad', async function () {
+        const {window, v, slot} = load({skipBehavior: 1});
+        slot.style.display = 'block';
+        await tick(window);
+        setAd(window, false);  // the player took the click: the content starts
+        slot.style.display = 'none';
+        v.duration = 200;
+        window.clock += 5000;
+        await tick(window, 3);
+        expect(v.currentTime).toBe(1);
+    });
+
+    it('clicks again when the button comes back for the next ad', async function () {
+        const {window, clicks, slot} = load({skipBehavior: 1});
+        slot.style.display = 'block';
+        await tick(window, 2);
+        slot.style.display = 'none';
+        await tick(window, 2);
+        slot.style.display = 'block';
+        await tick(window, 2);
+        expect(clicks.length).toBe(2);
+    });
+
+    it('jumps to the end only once the slot is shown (default behavior)', async function () {
+        const {window, v, slot} = load();
+        await tick(window, 5);
+        expect(v.currentTime).toBe(1);
+        expect(v.playbackRate).toBe(5);
+        slot.style.display = 'block';
+        await tick(window);
+        expect(v.currentTime).toBe(30);
+        expect(v.playbackRate).toBe(1);
+    });
+
+    it('acts on the button even when the whole player is out of view', async function () {
+        const {window, clicks, slot} = load({skipBehavior: 1});
+        const wrapper = window.document.createElement('div');
+        wrapper.style.display = 'none';
+        window.document.body.appendChild(wrapper);
+        wrapper.appendChild(window.document.getElementById('movie_player'));
+        slot.style.display = 'block';
+        await tick(window, 2);
+        expect(clicks.length).toBe(1);
     });
 });
 

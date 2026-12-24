@@ -14,6 +14,7 @@ Environment variables:
     WAIT=<s>     how long to watch each page (default 45)
     MOBILE=1     use a mobile user agent (to test the m.youtube.com site)
     RELOADS=<n>  how many times to reload each url to increase the chance of getting an ad (default 1)
+    OPTIONS=<json>  add-on options to use instead of the defaults, e.g. '{"skipBehavior": 1, "adPlaybackRate": 1}'
 Requires Firefox and geckodriver (paths below are for the snap packages).
 """
 import json
@@ -36,6 +37,7 @@ WITH_EXT = os.environ.get("EXT", "1") == "1"
 MOBILE = os.environ.get("MOBILE", "0") == "1"
 WAIT = float(os.environ.get("WAIT", "45"))
 RELOADS = int(os.environ.get("RELOADS", "1"))
+OPTIONS = json.loads(os.environ.get("OPTIONS", "{}"))
 SAMPLE_PERIOD = 0.5
 
 MOBILE_UA = "Mozilla/5.0 (Android 14; Mobile; rv:130.0) Gecko/130.0 Firefox/130.0"
@@ -45,8 +47,10 @@ def build_xpi():
     OUT.mkdir(exist_ok=True)
     xpi = OUT / "youtube-adblock-test.xpi"
     with zipfile.ZipFile(xpi, "w", zipfile.ZIP_DEFLATED) as z:
-        for rel in ["manifest.json", "utils.js", "content.js", "background.js", "popup.html", "popup.js"]:
+        for rel in ["manifest.json", "content.js", "background.js", "popup.html", "popup.js"]:
             z.write(REPO / rel, rel)
+        # The profile is new, so the add-on runs with its default options: OPTIONS changes them in the test build.
+        z.writestr("utils.js", (REPO / "utils.js").read_text() + "\nObject.assign(defaultOptions, %s);\n" % json.dumps(OPTIONS))
         for f in os.listdir(REPO / "images"):
             z.write(REPO / "images" / f, "images/" + f)
     return str(xpi)
@@ -88,7 +92,7 @@ const adClasses = new Set();
 for (const el of document.querySelectorAll('[class*="ytp-ad"], [class*="ad-showing"], [class*="ad-interrupting"], [id*="sticker"]')) {
     for (const c of el.classList) if (c.includes('ad')) adClasses.add(c + (el.offsetParent === null && getComputedStyle(el).display === 'none' ? '(hidden)' : ''));
 }
-const skip = [...document.querySelectorAll('[class*="skip"]')].map(e => e.className + ' display=' + getComputedStyle(e).display + ' text=' + (e.innerText || '').replace(/\s+/g, ' ').slice(0, 40));
+const skip = [...document.querySelectorAll('[class*="skip"]')].map(e => e.className + ' display=' + getComputedStyle(e).display + (e.style.display ? ' inline=' + e.style.display : '') + ' text=' + (e.innerText || '').replace(/\s+/g, ' ').slice(0, 40));
 const out = {
     url: location.href,
     players: players.map(p => {

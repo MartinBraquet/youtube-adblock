@@ -39,6 +39,18 @@ function getSkipButtons() {
     ]
 }
 
+// The skip button is in the page before the ad can be skipped: until then, either the button itself
+// (www.youtube.com) or one of the elements around it (its slot on music.youtube.com) is at `display: none`.
+// Only what is inside the player is looked at, so that a player that is itself out of view still counts.
+function isShown(element) {
+    for (let e = element; e && !e.classList.contains("html5-video-player"); e = e.parentElement) {
+        if (getComputedStyle(e).display === "none") {
+            return false;
+        }
+    }
+    return true;
+}
+
 function isAdPersistentBar(element) {
     if (window.mobileCheck()) {
         return false;
@@ -89,6 +101,10 @@ let userMuted = false;
 // For how long the user settings keep being re-applied once an ad ended, in case the player puts its own
 // (muted, playback rate) state back on the video when the content starts, as reported on m.youtube.com (issue #20).
 const RESTORE_WINDOW_MS = 3000;
+
+// How long a click on the skip button is given to end the ad, before jumping to the end of the ad instead.
+// YouTube ignores the clicks that do not come from the user on most machines (issue #2).
+const CLICK_GRACE_MS = 1000;
 
 function restoreDefaults(video) {
     video.muted = userMuted;
@@ -176,8 +192,16 @@ async function checkForAds() {
                 let skipBehavior = await readLocalStorage("skipBehavior");
                 let skipButtons = getSkipButtons();
                 for (const skipButton of skipButtons) {
-                    if (skipButton && !skipButton.clicked && skipButton.style.display !== "none") {
+                    if (!skipButton) continue;
+                    if (!isShown(skipButton)) {
+                        // Not skippable (yet, or anymore): act again the next time the button shows up.
+                        skipButton.clicked = false;
+                        skipButton.jumped = false;
+                        continue;
+                    }
+                    if (!skipButton.clicked) {
                         skipButton.clicked = true;
+                        skipButton.clickedAt = Date.now();
                         if (skipBehavior === 1) {
                             ["mousedown", "mouseup", "click"].forEach(eventType => {
                                 skipButton.dispatchEvent(new MouseEvent(eventType, {bubbles: true, cancelable: true}));
@@ -189,6 +213,13 @@ async function checkForAds() {
                             console.log("YtAd detected, skip button detected but the skip behavior is set to 'do nothing'");
                         } else {
                             console.error("YtAd detected, invalid skip behavior: " + skipBehavior);
+                        }
+                    } else if (skipBehavior === 1 && !skipButton.jumped && Date.now() - skipButton.clickedAt >= CLICK_GRACE_MS) {
+                        // The button was clicked a while ago and the ad is still there: the click was ignored.
+                        skipButton.jumped = true;
+                        if (video.detected) {
+                            console.log("YtAd detected, the click on the skip button had no effect");
+                            skipVideo(video);
                         }
                     }
                 }
